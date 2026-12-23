@@ -39,7 +39,7 @@ level('The full chain',
  'For albums from 2021 onwards, count the `tracks` for each artist. Show the most first, then by artist.',
  `SELECT ar.artist, COUNT(t.id) AS tracks\nFROM artists ar\nJOIN albums al ON {{al.artist_id = ar.id::the link between album and artist}}\nJOIN tracks t ON {{t.album_id = al.id::the link between track and album}}\nWHERE al.year {{>=::the sign for "this year or later"}} 2021\nGROUP BY {{ar.artist::one group per artist}}\nORDER BY tracks DESC, ar.artist;`,
  { '>': '"2021 onwards" includes 2021 itself.', 'al.album': 'That counts tracks for each album instead of each artist.' },
- 'Go line by line. Which tables are being joined on this line, and which columns link them?')
+ 'Build it one table at a time: artists, then albums, then tracks. For each new table, ask which column links it to one you already have.')
 ]);
 
 world('Village clinic', 'Keeping unmatched rows', 'Doctors and their appointments. Some doctors have none booked.', `

@@ -32,7 +32,7 @@ if (!shards) {
     for (const l of w.levels) {
       n++;
       if (n % shards !== shard) continue;
-      const at = `L${n} ${l.title}: `, p = Engine.parse(l.sql), sql = Engine.answerSql(l), ordered = Engine.isOrdered(sql);
+      const at = `L${n} ${l.title}: `, p = Engine.parse(l.sql), sql = Engine.answerSql(l), keys = Engine.sortKeys(sql);
       const answers = p.blanks.map(b => b.answer), decoys = Object.keys(l.no);
       let want;
       try { want = Engine.runLevel(SQL, w, l, sql); } catch (e) { fail(at + e.message); continue; }
@@ -47,15 +47,35 @@ if (!shards) {
         tried++;
         try {
           const got = Engine.runLevel(SQL, w, l, Engine.fill(p, a));
-          if (!got.capped && Engine.compare(want, got, ordered).ok) seen.push(a.join(' | '));
+          if (!got.capped && Engine.compare(want, got, keys).ok) seen.push(a.join(' | '));
         } catch { /* a SQL error is a correctly rejected answer */ }
       }
       // Every arrangement that matches must be declared, and every declaration must really match.
       const declared = [...(l.also || []), ...(l.lucky || []).map(x => x.tiles)].map(a => a.join(' | '));
       for (const s of seen) if (!declared.includes(s)) fail(at + 'undeclared match: ' + s);
       for (const d of declared) if (!seen.includes(d)) fail(at + 'declared but does not match: ' + d);
-      if (!Engine.judge(l, answers, want, want, ordered).ok) fail(at + 'answer judged wrong');
-      for (const a of l.also || []) if (!Engine.judge(l, a, want, want, ordered).ok) fail(at + 'alternative judged wrong');
+      if (!Engine.judge(l, answers, want, want, keys).ok) fail(at + 'answer judged wrong');
+      for (const a of l.also || []) if (!Engine.judge(l, a, want, want, keys).ok) fail(at + 'alternative judged wrong');
+
+      // Typed answers: layout, case and curly quotes must not matter; every decoy must be refused.
+      if (n >= 20) {
+        const typed = text => {
+          const t = Engine.straighten(text);
+          let got = null, error = '';
+          try { got = Engine.runLevel(SQL, w, l, t); } catch (e) { error = e.message; }
+          return { ...Engine.judgeTyped(l, t, want, got, keys), error };
+        };
+        const relaxed = sql.replace(/'[^']*'|[^']+/g, s => (s[0] === "'" ? `\u2018${s.slice(1, -1)}\u2019` : s.toLowerCase().replace(/\s+/g, '  '))).replace(/;$/, '');
+        if (!typed(sql).ok) fail(at + 'typed answer refused');
+        if (!typed(relaxed).ok) fail(at + 'relaxed typed answer refused: ' + relaxed);
+        const clean = Engine.diagnose(l, sql);
+        if (clean.slips.length || clean.missing.length) fail(at + 'correct query is criticised');
+        for (const d of decoys) for (let i = 0; i < answers.length; i++) {
+          const tiles2 = answers.map((a, k) => (k === i ? d : a)), text = Engine.fill(p, tiles2), v = typed(text);
+          if (v.ok) fail(at + 'typed mistake accepted: ' + tiles2.join(' | '));
+          if (v.error && !Engine.explainError(SQL, w, text, v.error).say) fail(at + 'unexplained error');
+        }
+      }
     }
   }
   console.log(`part ${shard + 1}/${shards}: ${tried} wrong arrangements tried, ${bad} problems`);

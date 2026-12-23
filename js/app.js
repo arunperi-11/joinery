@@ -37,7 +37,10 @@
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
   /* ---------- current level ---------- */
-  let L, parsed, tiles, slots, expected, ordered, run; // slots[i] = tile index or null
+  let L, parsed, tiles, slots, expected, keys, run; // slots[i] = tile index or null
+
+  // Levels 1-19: drag. Levels 20-50: the learner chooses. From 51: type the whole query.
+  const ways = i => (i + 1 < 20 ? ['drag'] : i + 1 <= 50 ? ['drag', 'type'] : ['type']);
 
   const isOpen = i => saved.all || i === 0 || saved.stars[i - 1] || saved.stars[i];
 
@@ -51,9 +54,10 @@
     for (let k = tiles.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [tiles[k], tiles[j]] = [tiles[j], tiles[k]]; }
     slots = parsed.blanks.map(() => null);
     const sql = Engine.answerSql(L);
-    ordered = Engine.isOrdered(sql);
+    keys = Engine.sortKeys(sql);
     expected = Engine.runLevel(SQL, L.world, L, sql);
-    run = { hints: 0, misses: 0, fixed: false, done: false, marks: null, active: null };
+    const can = ways(saved.at);
+    run = { hints: 0, misses: 0, fixed: false, done: false, marks: null, active: null, text: '', mode: can.includes(saved.prefer) ? saved.prefer : can[0] };
     drawLesson(); drawGame(); drawTop();
     scrollTo(0, 0);
   }
@@ -82,21 +86,41 @@
   function drawGame() {
     $('#game').innerHTML = `
       <div class="goal"><h3>Your goal</h3><p>${rich(L.ask)}</p>
-        <div class="stack"><h3>${L.check ? 'What the result should look like afterwards' : 'What the answer should look like'}</h3>${table(expected)}</div></div>
+        <div class="stack"><h3>${L.check ? 'What the result should look like afterwards' : 'What the answer should look like'}</h3>${table(expected)}${sorting()}</div></div>
       <div class="bench">
-        <div class="query" id="query"></div>
-        <div class="tray" id="tray" role="group" aria-label="Pieces to choose from"></div>
+        ${ways(saved.at).length > 1 ? `<div class="switch" role="group" aria-label="How to answer">${[['drag', 'Drag pieces'], ['type', 'Type it']].map(([m, t]) => `<button data-mode="${m}" aria-pressed="${run.mode === m}">${t}</button>`).join('')}</div>` : ''}
+        ${run.mode === 'type'
+          ? `<label class="stack"><span>Write the whole query</span><textarea id="editor" rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Type your SQL here">${esc(run.text)}</textarea></label>`
+          : '<div class="query" id="query"></div><div class="tray" id="tray" role="group" aria-label="Pieces to choose from"></div>'}
         <div class="actions"><button class="btn" id="check">Run query</button><button class="btn quiet" id="hint"></button><button class="btn quiet" id="reset">Start over</button></div>
       </div>
       <div id="hintBox" aria-live="polite"></div>
       <div id="result" aria-live="polite"></div>`;
     $('#check').onclick = check;
     $('#hint').onclick = hint;
-    $('#reset').onclick = () => { slots.fill(null); touched(); };
+    $('#reset').onclick = () => { slots.fill(null); run.text = ''; if (typing()) { $('#editor').value = ''; $('#editor').focus(); } touched(); };
+    if (typing()) {
+      $('#editor').oninput = e => { run.text = e.target.value; touched(); };
+      $('#editor').onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !$('#check').disabled) { e.preventDefault(); check(); } };
+    }
+    document.querySelectorAll('[data-mode]').forEach(b => { b.onclick = () => {
+      run.mode = saved.prefer = b.dataset.mode; run.marks = null; run.done = false;
+      save(); drawGame(); $(`[data-mode="${run.mode}"]`).focus();
+    }; });
     drawBench();
   }
 
+  const typing = () => run.mode === 'type';
+  // When writing from scratch, the learner has to be told how the rows are sorted.
+  const sorting = () => (typing() && keys.length ? `<p>Sorted by ${keys.map(k => `<code>${esc(k.name)}</code>${k.desc ? ' from high to low' : ''}`).join(', then ')}.</p>` : '');
+
   function drawBench() {
+    $('#hint').disabled = run.done;
+    if (typing()) {
+      $('#check').disabled = !run.text.trim() || run.done;
+      $('#hint').textContent = ['Hint', 'Another hint', 'Show the outline', 'Write it for me'][Math.min(run.hints, 3)];
+      return;
+    }
     const tile = t => `<button class="tile" data-tile="${t}">${esc(tiles[t])}</button>`;
     $('#query').innerHTML = parsed.parts.map(p => {
       if (p.text !== undefined) return paint(p.text);
@@ -108,7 +132,6 @@
     const free = tiles.map((_, t) => t).filter(t => !slots.includes(t));
     $('#tray').innerHTML = free.map(tile).join('') || '<span>All pieces are placed.</span>';
     $('#check').disabled = slots.includes(null) || run.done;
-    $('#hint').disabled = run.done;
     $('#hint').textContent = ['Hint', 'Another hint', 'Place a piece for me'][Math.min(run.hints, 2)];
   }
 
@@ -147,7 +170,7 @@
   /* ---------- hints ---------- */
   const values = () => slots.map(t => (t === null ? null : tiles[t]));
   function needsHelp() {
-    const wrong = Engine.judge(L, values(), expected, null, ordered).wrong;
+    const wrong = Engine.judge(L, values(), expected, null, keys).wrong;
     return wrong.find(i => slots[i] === null) ?? wrong[0];
   }
   function putRight(i) {
@@ -155,7 +178,28 @@
     if (from >= 0) slots[from] = null;
     slots[i] = t;
   }
+  const note = html => { $('#hintBox').innerHTML = `<div class="note"><h3>Hint</h3>${html}</div>`; };
+  function typedHint() {
+    if (run.hints >= 3) return writeAnswer();
+    run.hints++;
+    if (run.hints === 1) note(`<p>${rich(L.hint)}</p>`);
+    else if (run.hints === 2) {
+      const next = Engine.diagnose(L, run.text).missing[0];
+      note(next ? `<p>Your query still needs <strong>${esc(next.role)}</strong>.</p>` : '<p>All the main parts seem to be there. Run it and compare the result with the goal.</p>');
+    } else {
+      note(`<p>Here is the shape of the query. Fill each gap as you type.</p><pre>${parsed.parts.map(p => (p.text !== undefined ? esc(p.text) : `<b>[${p.blank + 1}]</b>`)).join('')}</pre>
+        <ul>${parsed.blanks.map((b, i) => `<li><b>[${i + 1}]</b> ${esc(b.role)}</li>`).join('')}</ul>`);
+    }
+    drawBench();
+  }
+  function writeAnswer() {
+    run.text = $('#editor').value = Engine.answerSql(L);
+    run.fixed = true;
+    check();
+  }
+
   function hint() {
+    if (typing()) return typedHint();
     const i = needsHelp();
     if (i === undefined) { $('#hintBox').innerHTML = '<div class="note"><p>Every piece looks right. Run the query!</p></div>'; return; }
     run.hints++;
@@ -168,20 +212,32 @@
       html = `Placed <code>${esc(parsed.blanks[i].answer)}</code> in blank ${i + 1}: ${role}.`;
     }
     if (run.hints === 2) run.active = slots[i] === null ? i : null;
-    $('#hintBox').innerHTML = `<div class="note"><h3>Hint</h3><p>${html}</p></div>`;
+    note(`<p>${html}</p>`);
     drawBench();
   }
 
   /* ---------- checking ---------- */
   function check() {
+    if (typing()) checkTyped(); else checkPieces();
+    drawBench();
+    $('#result').scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+
+  function checkTyped() {
+    const sql = Engine.straighten(run.text);
+    let actual = null, error = '';
+    try { actual = Engine.runLevel(SQL, L.world, L, sql); } catch (e) { error = e.message; }
+    const verdict = Engine.judgeTyped(L, sql, expected, actual, keys);
+    verdict.ok ? win(actual) : explainTyped(verdict, sql, actual, error);
+  }
+
+  function checkPieces() {
     const vals = values();
     let actual = null, error = '';
     try { actual = Engine.runLevel(SQL, L.world, L, Engine.fill(parsed, vals)); } catch (e) { error = e.message; }
-    const verdict = Engine.judge(L, vals, expected, actual, ordered);
+    const verdict = Engine.judge(L, vals, expected, actual, keys);
     run.marks = parsed.blanks.map((_, i) => (verdict.wrong.includes(i) ? 'bad' : 'good'));
     verdict.ok ? win(actual) : explain(verdict, actual, error);
-    drawBench();
-    $('#result').scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
   function win(actual) {
@@ -195,22 +251,15 @@
     $('#result').innerHTML = `<div class="note good">
       <div class="stars" role="img" aria-label="${stars} of 3 stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
       <h2>${last ? 'You finished all the way to level 100!' : run.fixed ? 'Fixed. Here is why it works' : worldDone ? `Correct! That completes “${esc(L.world.skill)}”` : 'Correct!'}</h2>
-      <ul>${parsed.blanks.map((b, i) => `<li><code>${esc(placed[i])}</code> ${placed[i] === b.answer ? `is ${esc(b.role)}.` : 'works here too, because the two sides can swap.'}</li>`).join('')}</ul>
+      ${typing() && !run.fixed ? `<div class="stack"><h3>One way to write it</h3><pre>${esc(Engine.answerSql(L))}</pre></div>` : ''}
+      <ul>${parsed.blanks.map((b, i) => typing() ? `<li><code>${esc(b.answer)}</code> is ${esc(b.role)}.</li>` : `<li><code>${esc(placed[i])}</code> ${placed[i] === b.answer ? `is ${esc(b.role)}.` : 'works here too, because the two sides can swap.'}</li>`).join('')}</ul>
       <div class="stack"><h3>Your result</h3>${table(actual)}</div>
       <div class="actions">${last ? '' : '<button class="btn" id="next">Next level</button>'}<button class="btn quiet" id="again">Play again</button></div></div>`;
     if (!last) $('#next').onclick = () => load(saved.at + 1);
     $('#again').onclick = () => load(saved.at);
   }
 
-  function explain(v, actual, error) {
-    run.misses++;
-    const vals = values(), blanks = parsed.blanks;
-    const items = v.wrong.map(i => {
-      const said = L.no[vals[i]];
-      const why = said ? rich(said) : 'This piece belongs in the query, but not in this spot.';
-      return `<li><strong>Blank ${i + 1}:</strong> <code>${esc(vals[i])}</code><br>${why} This spot needs <strong>${esc(blanks[i].role)}</strong>.</li>`;
-    }).join('');
-
+  function compareResults(v, actual, error) {
     // Rows the learner got that the target does not have, and the other way round.
     let extra = new Set(), missing = 0;
     if (actual) {
@@ -222,11 +271,50 @@
       error: `The database could not run this query. It said: <code>${esc(error)}</code>`,
       endless: 'This query keeps feeding itself and never stops, so it was cut short.',
       lucky: rich(v.why || 'The rows match by coincidence, but this is not a safe way to write it.'),
-      columns: `Your result has ${plural(actual?.columns.length, 'column')}, but the goal has ${expected.columns.length}.`,
+      columns: !actual?.columns.length ? 'Your query ran, but it did not return a table.' : `Your result has ${plural(actual?.columns.length, 'column')}, but the goal has ${expected.columns.length}.`,
       names: 'The rows are right, but the column headings do not match the goal.',
       order: 'You have the right rows, but in the wrong order.',
       rows: [extra.size && `${plural(extra.size, 'row')} should not be there (marked in red)`, missing && `${plural(missing, 'row')} from the goal ${missing === 1 ? 'is' : 'are'} missing`].filter(Boolean).join(', and ') + '.'
     }[v.reason];
+    return { summary, extra };
+  }
+
+  function explainTyped(v, sql, actual, error) {
+    run.misses++;
+    const { slips, missing } = v.reason === 'lucky' ? { slips: [], missing: [] } : Engine.diagnose(L, sql);
+    const { summary, extra } = compareResults(v, actual, error);
+    const fault = v.reason === 'error' ? Engine.explainError(SQL, L.world, sql, error) : null;
+
+    // Repeat the query with the trouble spots marked.
+    const spots = [fault?.at, ...slips].filter(Boolean).sort((a, b) => a.start - b.start);
+    let marked = '', at = 0;
+    for (const s of spots) if (s.start >= at) { marked += esc(sql.slice(at, s.start)) + `<mark>${esc(sql.slice(s.start, s.end))}</mark>`; at = s.end; }
+    marked += esc(sql.slice(at));
+
+    const tips = [...slips.map(s => `<li><code>${esc(s.piece)}</code><br>${rich(s.why)}</li>`),
+      ...missing.slice(0, slips.length ? 1 : 2).map(b => `<li>Check that you have <strong>${esc(b.role)}</strong>.</li>`)].join('');
+    $('#result').innerHTML = `<div class="note bad">
+      <h2>${v.reason === 'error' ? 'This query did not run' : 'Not quite. The result is different'}</h2>
+      <p>${fault ? rich(fault.say) : summary}</p>
+      ${spots.length ? `<div class="stack"><h3>Where to look</h3><pre>${marked}</pre></div>` : ''}
+      ${tips ? `<ul>${tips}</ul>` : ''}
+      ${fault ? `<p class="muted">Database message: ${esc(error)}</p>` : ''}
+      ${actual?.columns.length && v.reason !== 'endless' ? `<div class="stack"><h3>What your query returned</h3>${table(actual, v.reason === 'rows' ? extra : null)}</div>` : ''}
+      <div class="actions"><button class="btn" id="retry">Keep editing</button><button class="btn quiet" id="fix">Correct it for me</button></div></div>`;
+    $('#retry').onclick = () => $('#editor').focus();
+    $('#fix').onclick = writeAnswer;
+  }
+
+  function explain(v, actual, error) {
+    run.misses++;
+    const vals = values(), blanks = parsed.blanks;
+    const items = v.wrong.map(i => {
+      const said = L.no[vals[i]];
+      const why = said ? rich(said) : 'This piece belongs in the query, but not in this spot.';
+      return `<li><strong>Blank ${i + 1}:</strong> <code>${esc(vals[i])}</code><br>${why} This spot needs <strong>${esc(blanks[i].role)}</strong>.</li>`;
+    }).join('');
+
+    const { summary, extra } = compareResults(v, actual, error);
 
     $('#result').innerHTML = `<div class="note bad">
       <h2>Not quite. ${v.wrong.length === 1 ? 'One piece needs' : `${v.wrong.length} pieces need`} another look</h2>

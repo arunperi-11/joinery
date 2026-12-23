@@ -4,7 +4,9 @@ Learn SQL by dragging the missing pieces into real queries. 100 levels, 20 sampl
 
 ## Play
 
-Open `index.html` in a browser. There is nothing to install, and it works offline. Progress is saved in that browser.
+Play online at https://arunperi-11.github.io/joinery/
+
+Or open `index.html` in a browser. There is nothing to install, and it works offline. Progress is saved in that browser.
 
 For a local server instead: `npm start`, then open http://localhost:4173.
 

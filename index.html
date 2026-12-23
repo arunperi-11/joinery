@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joinery: learn SQL piece by piece</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d1240'/><path d='M6 10h8v4h4v-4h8v12h-8v-4h-4v4H6z' fill='%23d3fb3c'/></svg>">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <h1>Joinery</h1>
+  <div class="meter" role="img" id="meter"><span id="meterFill"></span></div>
+  <p id="score"></p>
+  <button id="openMap" class="btn quiet">All levels</button>
+</header>
+
+<main>
+  <section id="lesson" aria-label="Lesson"></section>
+  <section id="game" aria-label="Challenge"></section>
+</main>
+
+<dialog id="map" aria-labelledby="mapTitle">
+  <div class="mapHead">
+    <h2 id="mapTitle">All levels</h2>
+    <label><input type="checkbox" id="unlock"> Unlock everything</label>
+    <button id="closeMap" class="btn quiet">Close</button>
+  </div>
+  <div id="mapBody"></div>
+</dialog>
+
+<script src="vendor/sql-wasm-inline.js"></script>
+<script src="js/engine.js"></script>
+<script src="levels/_register.js"></script>
+<script src="levels/01-basics.js"></script>
+<script src="levels/02-shaping.js"></script>
+<script src="levels/03-joins.js"></script>
+<script src="levels/04-advanced.js"></script>
+<script src="levels/05-variants.js"></script>
+<script src="js/drag.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

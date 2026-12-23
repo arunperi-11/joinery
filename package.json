@@ -1,0 +1,7 @@
+{
+  "name": "joinery",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Learn SQL by fitting the missing pieces into real queries",
+  "scripts": { "test": "node test/levels.test.js", "start": "python3 -m http.server 4173" }
+}

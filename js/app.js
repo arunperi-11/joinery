@@ -1,0 +1,255 @@
+(async () => {
+  const $ = s => document.querySelector(s);
+  const LEVELS = WORLDS.flatMap((w, wi) => w.levels.map(l => ({ ...l, world: w, wi })));
+  const KEY = 'joinery-progress-v1';
+  const KEYWORDS = /('[^']*')|\b(SELECT|DISTINCT|FROM|WHERE|AND|OR|NOT|IN|LIKE|BETWEEN|IS|NULL|ORDER|GROUP|BY|HAVING|LIMIT|OFFSET|AS|JOIN|LEFT|RIGHT|FULL|CROSS|ON|UNION|ALL|INTERSECT|EXCEPT|CASE|WHEN|THEN|ELSE|END|WITH|RECURSIVE|OVER|PARTITION|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|VIEW|DESC|ASC|EXISTS|INTEGER|TEXT|REAL|PRIMARY|KEY|COUNT|SUM|AVG|MIN|MAX|ROUND)\b/g;
+
+  let saved = { stars: {}, at: 0, all: false };
+  try { saved = { ...saved, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* first visit or storage blocked */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* keep playing without saving */ } };
+
+  let SQL;
+  try { SQL = await initSqlJs(); } catch {
+    $('#game').innerHTML = '<div class="note bad"><h2>The SQL engine could not start</h2><p>Please open this page in a current version of Chrome, Safari, Edge or Firefox.</p></div>';
+    return;
+  }
+
+  /* ---------- text and tables ---------- */
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const rich = s => s.split(/(`[^`]+`)/).map(p => p[0] === '`' && p.length > 1 ? `<code>${esc(p.slice(1, -1))}</code>`
+    : esc(p)).join('').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[\s(])\*([^*<>]+?)\*/g, '$1<em>$2</em>');
+  const paint = sql => {
+    let out = '', at = 0;
+    for (const m of sql.matchAll(KEYWORDS)) {
+      out += esc(sql.slice(at, m.index)) + `<span class="${m[1] ? 'str' : 'kw'}">${esc(m[0])}</span>`;
+      at = m.index + m[0].length;
+    }
+    return out + esc(sql.slice(at));
+  };
+  const show = v => v === null ? '<span class="null">NULL</span>' : esc(typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v);
+  function table(res, extra) {
+    if (!res.columns.length) return '<p class="muted">This query returned no table.</p>';
+    const rows = res.rows.slice(0, 50).map((r, i) => `<tr${extra?.has(i) ? ' class="extra"' : ''}>${r.map(v =>
+      `<td${typeof v === 'number' ? ' class="num"' : ''}>${show(v)}</td>`).join('')}</tr>`).join('');
+    return `<div class="scroll" tabindex="0"><table><thead><tr>${res.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${rows || `<tr><td colspan="${res.columns.length}">No rows</td></tr>`}</tbody></table></div>`;
+  }
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+  /* ---------- current level ---------- */
+  let L, parsed, tiles, slots, expected, ordered, run; // slots[i] = tile index or null
+
+  const isOpen = i => saved.all || i === 0 || saved.stars[i - 1] || saved.stars[i];
+
+  function load(i) {
+    saved.at = Math.min(Math.max(i, 0), LEVELS.length - 1);
+    if (!isOpen(saved.at)) saved.at = 0;
+    save();
+    L = LEVELS[saved.at];
+    parsed = Engine.parse(L.sql);
+    tiles = [...parsed.blanks.map(b => b.answer), ...Object.keys(L.no)];
+    for (let k = tiles.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [tiles[k], tiles[j]] = [tiles[j], tiles[k]]; }
+    slots = parsed.blanks.map(() => null);
+    const sql = Engine.answerSql(L);
+    ordered = Engine.isOrdered(sql);
+    expected = Engine.runLevel(SQL, L.world, L, sql);
+    run = { hints: 0, misses: 0, fixed: false, done: false, marks: null, active: null };
+    drawLesson(); drawGame(); drawTop();
+    scrollTo(0, 0);
+  }
+
+  function drawTop() {
+    const done = Object.keys(saved.stars).length, stars = Object.values(saved.stars).reduce((a, b) => a + b, 0);
+    $('#meterFill').style.width = `${done}%`;
+    $('#meter').setAttribute('aria-label', `${done} of ${LEVELS.length} levels complete`);
+    $('#score').textContent = `${done}/${LEVELS.length} levels · ${stars} ★`;
+  }
+
+  function drawLesson() {
+    const db = Engine.openDb(SQL, L.world);
+    const names = Engine.query(db, "SELECT name FROM sqlite_master WHERE type = 'table'").rows.map(r => r[0]);
+    const data = names.map(n => `<div class="stack"><h3><code>${esc(n)}</code> table</h3>${table(Engine.query(db, `SELECT * FROM ${n}`))}</div>`).join('');
+    db.close();
+    $('#lesson').innerHTML = `
+      <p class="where">Level ${saved.at + 1}: ${esc(L.world.skill)}</p>
+      <h2>${esc(L.title)}</h2>
+      <p>${rich(L.learn)}</p>
+      <div class="stack"><h3>Example</h3><pre>${esc(L.eg)}</pre></div>
+      <div class="stack"><h3>${esc(L.world.name)} data</h3><p class="muted">${rich(L.world.story)}</p></div>
+      ${data}`;
+  }
+
+  function drawGame() {
+    $('#game').innerHTML = `
+      <div class="goal"><h3>Your goal</h3><p>${rich(L.ask)}</p>
+        <div class="stack"><h3>${L.check ? 'What the result should look like afterwards' : 'What the answer should look like'}</h3>${table(expected)}</div></div>
+      <div class="bench">
+        <div class="query" id="query"></div>
+        <div class="tray" id="tray" role="group" aria-label="Pieces to choose from"></div>
+        <div class="actions"><button class="btn" id="check">Run query</button><button class="btn quiet" id="hint"></button><button class="btn quiet" id="reset">Start over</button></div>
+      </div>
+      <div id="hintBox" aria-live="polite"></div>
+      <div id="result" aria-live="polite"></div>`;
+    $('#check').onclick = check;
+    $('#hint').onclick = hint;
+    $('#reset').onclick = () => { slots.fill(null); touched(); };
+    drawBench();
+  }
+
+  function drawBench() {
+    const tile = t => `<button class="tile" data-tile="${t}">${esc(tiles[t])}</button>`;
+    $('#query').innerHTML = parsed.parts.map(p => {
+      if (p.text !== undefined) return paint(p.text);
+      const i = p.blank, t = slots[i], mark = run.marks?.[i] || '';
+      return t === null
+        ? `<button class="slot ${run.active === i ? 'active' : ''}" data-slot="${i}" aria-label="Blank ${i + 1}, empty">${i + 1}</button>`
+        : `<span class="slot full ${mark}" data-slot="${i}">${tile(t)}</span>`;
+    }).join('');
+    const free = tiles.map((_, t) => t).filter(t => !slots.includes(t));
+    $('#tray').innerHTML = free.map(tile).join('') || '<span>All pieces are placed.</span>';
+    $('#check').disabled = slots.includes(null) || run.done;
+    $('#hint').disabled = run.done;
+    $('#hint').textContent = ['Hint', 'Another hint', 'Place a piece for me'][Math.min(run.hints, 2)];
+  }
+
+  function touched() { // the learner changed something, so old marks no longer apply
+    if (run.done) run = { ...run, done: false };
+    run.marks = null; run.active = null;
+    $('#result').innerHTML = '';
+    drawBench();
+  }
+
+  function place(t, slot) {
+    const from = slots.indexOf(t);
+    if (slot === null) { if (from >= 0) slots[from] = null; }
+    else {
+      const old = slots[slot];
+      slots[slot] = t;
+      if (from >= 0 && from !== slot) slots[from] = old; // swap two placed pieces
+    }
+    touched();
+  }
+
+  $('#game').addEventListener('click', e => {
+    const tile = e.target.closest('.tile'), slot = e.target.closest('.slot');
+    if (tile) {
+      const t = +tile.dataset.tile;
+      if (slots.includes(t)) place(t, null);
+      else {
+        const to = run.active ?? slots.indexOf(null);
+        if (to >= 0) place(t, to);
+      }
+      (document.querySelector(`[data-tile="${t}"]`))?.focus({ preventScroll: true });
+    } else if (slot) { run.active = run.active === +slot.dataset.slot ? null : +slot.dataset.slot; drawBench(); }
+  });
+  enableDrag($('#game'), place);
+
+  /* ---------- hints ---------- */
+  const values = () => slots.map(t => (t === null ? null : tiles[t]));
+  function needsHelp() {
+    const wrong = Engine.judge(L, values(), expected, null, ordered).wrong;
+    return wrong.find(i => slots[i] === null) ?? wrong[0];
+  }
+  function putRight(i) {
+    const t = tiles.indexOf(parsed.blanks[i].answer), from = slots.indexOf(t);
+    if (from >= 0) slots[from] = null;
+    slots[i] = t;
+  }
+  function hint() {
+    const i = needsHelp();
+    if (i === undefined) { $('#hintBox').innerHTML = '<div class="note"><p>Every piece looks right. Run the query!</p></div>'; return; }
+    run.hints++;
+    const role = esc(parsed.blanks[i].role);
+    let html;
+    if (run.hints === 1) html = rich(L.hint);
+    else if (run.hints === 2) html = `Look at blank ${i + 1}. It needs <strong>${role}</strong>.`;
+    else {
+      putRight(i); touched();
+      html = `Placed <code>${esc(parsed.blanks[i].answer)}</code> in blank ${i + 1}: ${role}.`;
+    }
+    if (run.hints === 2) run.active = slots[i] === null ? i : null;
+    $('#hintBox').innerHTML = `<div class="note"><h3>Hint</h3><p>${html}</p></div>`;
+    drawBench();
+  }
+
+  /* ---------- checking ---------- */
+  function check() {
+    const vals = values();
+    let actual = null, error = '';
+    try { actual = Engine.runLevel(SQL, L.world, L, Engine.fill(parsed, vals)); } catch (e) { error = e.message; }
+    const verdict = Engine.judge(L, vals, expected, actual, ordered);
+    run.marks = parsed.blanks.map((_, i) => (verdict.wrong.includes(i) ? 'bad' : 'good'));
+    verdict.ok ? win(actual) : explain(verdict, actual, error);
+    drawBench();
+    $('#result').scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+
+  function win(actual) {
+    const stars = run.fixed ? 1 : Math.max(1, 3 - (run.hints > 0) - (run.misses > 0));
+    saved.stars[saved.at] = Math.max(stars, saved.stars[saved.at] || 0);
+    run.done = true;
+    save(); drawTop();
+    $('#hintBox').innerHTML = '';
+    const last = saved.at === LEVELS.length - 1, worldDone = saved.at % 5 === 4;
+    const placed = values();
+    $('#result').innerHTML = `<div class="note good">
+      <div class="stars" role="img" aria-label="${stars} of 3 stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
+      <h2>${last ? 'You finished all the way to level 100!' : run.fixed ? 'Fixed. Here is why it works' : worldDone ? `Correct! That completes “${esc(L.world.skill)}”` : 'Correct!'}</h2>
+      <ul>${parsed.blanks.map((b, i) => `<li><code>${esc(placed[i])}</code> ${placed[i] === b.answer ? `is ${esc(b.role)}.` : 'works here too, because the two sides can swap.'}</li>`).join('')}</ul>
+      <div class="stack"><h3>Your result</h3>${table(actual)}</div>
+      <div class="actions">${last ? '' : '<button class="btn" id="next">Next level</button>'}<button class="btn quiet" id="again">Play again</button></div></div>`;
+    if (!last) $('#next').onclick = () => load(saved.at + 1);
+    $('#again').onclick = () => load(saved.at);
+  }
+
+  function explain(v, actual, error) {
+    run.misses++;
+    const vals = values(), blanks = parsed.blanks;
+    const items = v.wrong.map(i => {
+      const said = L.no[vals[i]];
+      const why = said ? rich(said) : 'This piece belongs in the query, but not in this spot.';
+      return `<li><strong>Blank ${i + 1}:</strong> <code>${esc(vals[i])}</code><br>${why} This spot needs <strong>${esc(blanks[i].role)}</strong>.</li>`;
+    }).join('');
+
+    // Rows the learner got that the target does not have, and the other way round.
+    let extra = new Set(), missing = 0;
+    if (actual) {
+      const left = expected.rows.map(Engine.rowKey);
+      actual.rows.forEach((r, i) => { const k = left.indexOf(Engine.rowKey(r)); k < 0 ? extra.add(i) : left.splice(k, 1); });
+      missing = left.length;
+    }
+    const summary = {
+      error: `The database could not run this query. It said: <code>${esc(error)}</code>`,
+      endless: 'This query keeps feeding itself and never stops, so it was cut short.',
+      lucky: rich(v.why || 'The rows match by coincidence, but this is not a safe way to write it.'),
+      columns: `Your result has ${plural(actual?.columns.length, 'column')}, but the goal has ${expected.columns.length}.`,
+      names: 'The rows are right, but the column headings do not match the goal.',
+      order: 'You have the right rows, but in the wrong order.',
+      rows: [extra.size && `${plural(extra.size, 'row')} should not be there (marked in red)`, missing && `${plural(missing, 'row')} from the goal ${missing === 1 ? 'is' : 'are'} missing`].filter(Boolean).join(', and ') + '.'
+    }[v.reason];
+
+    $('#result').innerHTML = `<div class="note bad">
+      <h2>Not quite. ${v.wrong.length === 1 ? 'One piece needs' : `${v.wrong.length} pieces need`} another look</h2>
+      <p>${summary}</p>
+      ${v.reason === 'lucky' ? '' : `<ul>${items}</ul>`}
+      ${actual && v.reason !== 'endless' ? `<div class="stack"><h3>What your query returned</h3>${table(actual, v.reason === 'rows' ? extra : null)}</div>` : ''}
+      <div class="actions"><button class="btn" id="retry">Try again</button><button class="btn quiet" id="fix">Correct it for me</button></div></div>`;
+    $('#retry').onclick = () => { v.wrong.forEach(i => { slots[i] = null; }); touched(); };
+    $('#fix').onclick = () => { blanks.forEach((_, i) => { slots[i] = null; }); blanks.forEach((_, i) => putRight(i)); run.fixed = true; check(); };
+  }
+
+  /* ---------- level map ---------- */
+  function drawMap() {
+    $('#unlock').checked = saved.all;
+    $('#mapBody').innerHTML = WORLDS.map((w, wi) => `<div><h3>${esc(w.skill)}</h3><p class="muted">${esc(w.name)}</p><div class="dots">${w.levels.map((l, k) => {
+      const i = wi * 5 + k, s = saved.stars[i];
+      return `<button class="dot ${s ? 'done' : ''} ${i === saved.at ? 'here' : ''}" data-level="${i}" ${isOpen(i) ? '' : 'disabled'} title="${esc(l.title)}" aria-label="Level ${i + 1}, ${esc(l.title)}${s ? `, ${s} stars` : isOpen(i) ? '' : ', locked'}">${i + 1}</button>`;
+    }).join('')}</div></div>`).join('');
+  }
+  $('#openMap').onclick = () => { drawMap(); $('#map').showModal(); $('.dot.here')?.scrollIntoView({ block: 'center' }); };
+  $('#closeMap').onclick = () => $('#map').close();
+  $('#unlock').onchange = e => { saved.all = e.target.checked; save(); drawMap(); };
+  $('#mapBody').onclick = e => { const d = e.target.closest('.dot'); if (d) { $('#map').close(); load(+d.dataset.level); } };
+
+  load(saved.at);
+})();

@@ -37,6 +37,7 @@ if (!shards) {
       let want;
       try { want = Engine.runLevel(SQL, w, l, sql); } catch (e) { fail(at + e.message); continue; }
       if (!want.rows.length) fail(at + 'expected result is empty');
+      if (keys.length > 1 && !/\bties?\b|\bthen\b|\bwithin\b/i.test(l.ask)) fail(at + 'goal does not mention the tie-break');
       if (!answers.length || p.blanks.some(b => !b.role)) fail(at + 'blank without a description');
       if (/\{\{|\}\}/.test(sql)) fail(at + 'unparsed blank');
       for (const d of decoys) if (answers.includes(d)) fail(at + `decoy ${d} is also an answer`);

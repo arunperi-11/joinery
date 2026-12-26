@@ -16,12 +16,13 @@ For a local server instead: `npm start`, then open http://localhost:4173.
 
 ## Where things are
 
-- `levels/`: the lessons, sample tables, questions, wrong-piece explanations and hints
+- `levels/guides-*.js`: the lessons and worked examples
+- `levels/` (other files): sample tables, goals, answers, wrong-piece explanations and hints
 - `js/engine.js`: runs queries in SQLite and judges answers
 - `js/app.js`, `js/drag.js`: the game screen and dragging
 - `test/levels.test.js`: plays every level with every arrangement of pieces, and with typed answers from level 20
 
-Run `npm test` after editing any level. It fails if an answer breaks or a wrong arrangement would be accepted.
+After any edit, run `npm run stamp` and then `npm test`. The test fails if an answer or example breaks or a wrong arrangement would be accepted.
 
 The queries use SQLite. Lessons point out where other databases differ.
 

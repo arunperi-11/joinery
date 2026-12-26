@@ -89,6 +89,16 @@
     } finally { db.close(); }
   }
 
+  // Worked examples: the result of each step, then of the whole example.
+  function runGuide(SQL, world, g) {
+    const db = openDb(SQL, world);
+    try {
+      const steps = (g.steps || []).map(([caption, sql]) => ({ caption, result: query(db, sql) }));
+      const direct = query(db, g.sql);
+      return { steps, result: g.after ? query(db, g.after) : direct };
+    } finally { db.close(); }
+  }
+
   const cell = v => (v === null ? '\u0000null' : typeof v === 'number' ? String(Math.round(v * 1e6) / 1e6) : 's' + v);
   const rowKey = r => r.map(cell).join('\u0001');
 
@@ -207,5 +217,5 @@
     return { say: 'The database could not run this query.' };
   }
 
-  root.Engine = { straighten, judgeTyped, diagnose, explainError, judge, parse, fill, answerSql, sortKeys, openDb, query, runLevel, compare, rowKey };
+  root.Engine = { runGuide, straighten, judgeTyped, diagnose, explainError, judge, parse, fill, answerSql, sortKeys, openDb, query, runLevel, compare, rowKey };
 })(globalThis);

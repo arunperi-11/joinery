@@ -3,4 +3,7 @@
    tile to the reason it is wrong. */
 globalThis.WORLDS = [];
 globalThis.world = (name, skill, story, setup, levels) => WORLDS.push({ name, skill, story, setup, levels });
-globalThis.level = (title, learn, eg, ask, sql, no, hint, check) => ({ title, learn, eg, ask, sql, no, hint, check });
+globalThis.level = (title, ask, sql, no, hint, check) => ({ title, ask, sql, no, hint, check });
+globalThis.guide = (title, idea, question, lines, extras = {}) => {
+  WORLDS.flatMap(w => w.levels).find(l => l.title === title).guide = { idea, question, lines, sql: lines.map(l => l[0]).join('\n'), ...extras };
+};

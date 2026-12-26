@@ -16,9 +16,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 header { display: flex; align-items: center; gap: 18px; padding: 14px 24px; }
 h1 { font-size: 26px; font-weight: 900; letter-spacing: -.02em; }
-.meter { flex: 1; height: 12px; border-radius: 6px; background: #fff; border: 2px solid var(--ink); overflow: hidden; }
-.meter span { display: block; height: 100%; background: var(--pink); transition: width .4s; }
-#score { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#score { margin-left: auto; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .btn { border: 2px solid var(--ink); border-radius: 12px; padding: 9px 18px; font-weight: 700; background: var(--lime); white-space: nowrap; }
 .btn:hover:not(:disabled) { filter: brightness(1.06); }
@@ -82,6 +80,25 @@ mark { background: var(--pink); color: var(--ink); border-radius: 4px; padding: 
 .stars { font-size: 26px; line-height: 1; letter-spacing: 3px; color: var(--good); }
 .pair { display: flex; flex-wrap: wrap; gap: 18px; }
 
+.idea { font-size: 17px; line-height: 1.6; }
+.tables { display: flex; flex-wrap: wrap; gap: 16px; min-width: 0; }
+#lesson .scroll { max-height: 236px; }
+.example { background: var(--page); border-radius: 16px; padding: 18px; display: grid; gap: 14px; min-width: 0; }
+.example code { background: #fff; }
+.lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.lines li { display: grid; gap: 5px; min-width: 0; }
+.lines .sql { background: var(--bench); color: #fff; padding: 7px 11px; border-radius: 9px; font-size: 14px; white-space: pre-wrap; }
+
+#skill { position: fixed; inset: auto 0 0; z-index: 10; background: var(--card); border-top: 2px solid var(--ink); padding: 10px 24px calc(10px + env(safe-area-inset-bottom)); display: grid; gap: 6px; }
+#skill p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; font-size: 15px; }
+.ranks { display: flex; gap: 5px; }
+.rank { min-width: 0; font-size: 13px; color: var(--soft); }
+.rank.now { color: var(--ink); font-weight: 800; }
+.track { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.track i { display: block; height: 100%; background: var(--pink); transition: width .4s; }
+body { padding-bottom: 96px; }
+html { scroll-padding-bottom: 110px; }
+
 dialog { border: 0; border-radius: 22px; padding: 0; width: min(1040px, 94vw); max-height: 88vh; color: var(--ink); background: #fff; }
 dialog::backdrop { background: #1d1240b3; }
 .mapHead { position: sticky; top: 0; z-index: 2; background: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 18px 24px; border-bottom: 2px solid var(--line); }
@@ -95,9 +112,15 @@ dialog::backdrop { background: #1d1240b3; }
 
 @media (max-width: 860px) {
   header { flex-wrap: wrap; padding: 12px 16px; gap: 10px 14px; }
-  .meter { order: 5; flex-basis: 100%; }
-  #score { margin-left: auto; }
   main { grid-template-columns: minmax(0, 1fr); padding: 0 16px 24px; }
   #lesson, .bench, .goal, .note { padding: 18px; }
+  .example { padding: 14px; }
+  #skill { padding-inline: 16px; }
+  .rank span { display: none; }
+  body { padding-bottom: 76px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (min-width: 861px) and (min-height: 640px) {
+  /* Keep the challenge in view while reading a long lesson. */
+  #game { position: sticky; top: 14px; max-height: calc(100vh - 124px); overflow-y: auto; border-radius: 20px; }
+}

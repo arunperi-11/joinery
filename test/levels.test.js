@@ -3,7 +3,7 @@
 const path = require('path');
 const root = path.join(__dirname, '..');
 require(root + '/js/engine.js');
-for (const f of ['_register', '01-basics', '02-shaping', '03-joins', '04-advanced', '05-variants']) require(`${root}/levels/${f}.js`);
+for (const f of ['_register', '01-basics', '02-shaping', '03-joins', '04-advanced', '05-variants', 'guides-1', 'guides-2']) require(`${root}/levels/${f}.js`);
 const initSqlJs = require(root + '/vendor/sql-wasm-inline.js');
 
 function* arrangements(tiles, n, used = [], out = []) {
@@ -34,6 +34,14 @@ if (!shards) {
       if (n % shards !== shard) continue;
       const at = `L${n} ${l.title}: `, p = Engine.parse(l.sql), sql = Engine.answerSql(l), keys = Engine.sortKeys(sql);
       const answers = p.blanks.map(b => b.answer), decoys = Object.keys(l.no);
+      // The worked example must run, show something, and not give the answer away.
+      if (!l.guide) { fail(at + 'no lesson'); continue; }
+      try {
+        const g = Engine.runGuide(SQL, w, l.guide);
+        for (const r of [g.result, ...g.steps.map(s => s.result)]) if (!r.rows.length) fail(at + 'an example table is empty');
+      } catch (e) { fail(at + 'example fails: ' + e.message); }
+      const flat = q => q.toLowerCase().replace(/[\s;]+/g, ' ').trim();
+      if ([l.guide.sql, ...(l.guide.steps || []).map(s => s[1])].some(q => flat(q) === flat(sql))) fail(at + 'example gives the answer away');
       let want;
       try { want = Engine.runLevel(SQL, w, l, sql); } catch (e) { fail(at + e.message); continue; }
       if (!want.rows.length) fail(at + 'expected result is empty');

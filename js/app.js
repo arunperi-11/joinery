@@ -36,6 +36,10 @@
   }
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
+  const RANKS = [{ name: 'Beginner', from: 0 }, { name: 'Improver', from: 20 }, { name: 'Intermediate', from: 45 }, { name: 'Advanced', from: 65 }, { name: 'Expert', from: 85 }, { name: 'SQL Master', from: 100 }];
+  const rankOf = done => RANKS.findLastIndex(r => done >= r.from);
+  const finished = () => Object.keys(saved.stars).length;
+
   /* ---------- current level ---------- */
   let L, parsed, tiles, slots, expected, keys, run; // slots[i] = tile index or null
 
@@ -59,14 +63,22 @@
     const can = ways(saved.at);
     run = { hints: 0, misses: 0, fixed: false, done: false, marks: null, active: null, text: '', mode: can.includes(saved.prefer) ? saved.prefer : can[0] };
     drawLesson(); drawGame(); drawTop();
+    $('#game').scrollTop = 0;
     scrollTo(0, 0);
   }
 
   function drawTop() {
     const done = Object.keys(saved.stars).length, stars = Object.values(saved.stars).reduce((a, b) => a + b, 0);
-    $('#meterFill').style.width = `${done}%`;
-    $('#meter').setAttribute('aria-label', `${done} of ${LEVELS.length} levels complete`);
     $('#score').textContent = `${done}/${LEVELS.length} levels · ${stars} ★`;
+
+    // Expertise bar: one section per rank, filled by the number of levels finished.
+    const now = rankOf(done), next = RANKS[now + 1];
+    $('#skill').innerHTML = `
+      <p><strong>SQL expertise: ${RANKS[now].name}</strong><span>${next ? `${plural(next.from - done, 'more level')} to reach ${next.name}` : 'You finished every level'}</span></p>
+      <div class="ranks" role="progressbar" aria-label="SQL expertise" aria-valuemin="0" aria-valuemax="${LEVELS.length}" aria-valuenow="${done}" aria-valuetext="${RANKS[now].name}, ${done} of ${LEVELS.length} levels finished">${RANKS.slice(0, -1).map((r, i) => {
+        const size = RANKS[i + 1].from - r.from, full = Math.min(Math.max((done - r.from) / size, 0), 1) * 100;
+        return `<div class="rank ${i === now ? 'now' : ''}" style="flex:${size}"><div class="track"><i style="width:${full}%"></i></div><span>${r.name}</span></div>`;
+      }).join('')}</div>`;
   }
 
   function drawLesson() {
@@ -74,13 +86,20 @@
     const names = Engine.query(db, "SELECT name FROM sqlite_master WHERE type = 'table'").rows.map(r => r[0]);
     const data = names.map(n => `<div class="stack"><h3><code>${esc(n)}</code> table</h3>${table(Engine.query(db, `SELECT * FROM ${n}`))}</div>`).join('');
     db.close();
+    const g = L.guide, shown = Engine.runGuide(SQL, L.world, g);
     $('#lesson').innerHTML = `
       <p class="where">Level ${saved.at + 1}: ${esc(L.world.skill)}</p>
       <h2>${esc(L.title)}</h2>
-      <p>${rich(L.learn)}</p>
-      <div class="stack"><h3>Example</h3><pre>${esc(L.eg)}</pre></div>
+      <p class="idea">${rich(g.idea)}</p>
       <div class="stack"><h3>${esc(L.world.name)} data</h3><p class="muted">${rich(L.world.story)}</p></div>
-      ${data}`;
+      <div class="tables">${data}</div>
+      <div class="example">
+        <h3>Worked example</h3>
+        <p><strong>${rich(g.question)}</strong></p>
+        <ol class="lines">${g.lines.map(([sql, why]) => `<li><code class="sql">${paint(sql)}</code><span>${rich(why)}</span></li>`).join('')}</ol>
+        ${shown.steps.map(s => `<div class="stack"><p>${rich(s.caption)}</p>${table(s.result)}</div>`).join('')}
+        <div class="stack"><h3>${g.after ? 'What the result looks like afterwards' : 'The result'}</h3>${table(shown.result)}</div>
+      </div>`;
   }
 
   function drawGame() {
@@ -242,15 +261,18 @@
 
   function win(actual) {
     const stars = run.fixed ? 1 : Math.max(1, 3 - (run.hints > 0) - (run.misses > 0));
+    const before = rankOf(finished());
     saved.stars[saved.at] = Math.max(stars, saved.stars[saved.at] || 0);
     run.done = true;
     save(); drawTop();
+    const rank = rankOf(finished()), promoted = rank > before ? `<p><strong>Your SQL expertise is now ${RANKS[rank].name}!</strong></p>` : '';
     $('#hintBox').innerHTML = '';
     const last = saved.at === LEVELS.length - 1, worldDone = saved.at % 5 === 4;
     const placed = values();
     $('#result').innerHTML = `<div class="note good">
       <div class="stars" role="img" aria-label="${stars} of 3 stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
       <h2>${last ? 'You finished all the way to level 100!' : run.fixed ? 'Fixed. Here is why it works' : worldDone ? `Correct! That completes “${esc(L.world.skill)}”` : 'Correct!'}</h2>
+      ${promoted}
       ${typing() && !run.fixed ? `<div class="stack"><h3>One way to write it</h3><pre>${esc(Engine.answerSql(L))}</pre></div>` : ''}
       <ul>${parsed.blanks.map((b, i) => typing() ? `<li><code>${esc(b.answer)}</code> is ${esc(b.role)}.</li>` : `<li><code>${esc(placed[i])}</code> ${placed[i] === b.answer ? `is ${esc(b.role)}.` : 'works here too, because the two sides can swap.'}</li>`).join('')}</ul>
       <div class="stack"><h3>Your result</h3>${table(actual)}</div>

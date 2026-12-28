@@ -382,7 +382,40 @@
       return `<button class="dot ${s ? 'done' : ''} ${i === saved.at ? 'here' : ''}" data-level="${i}" ${isOpen(i) ? '' : 'disabled'} title="${esc(l.title)}" aria-label="Level ${i + 1}, ${esc(l.title)}${s ? `, ${s} stars` : isOpen(i) ? '' : ', locked'}">${i + 1}</button>`;
     }).join('')}</div></div>`).join('');
   }
-  $('#openMap').onclick = () => { drawMap(); $('#map').showModal(); $('.dot.here')?.scrollIntoView({ block: 'center' }); };
+  /* ---------- backup ---------- */
+  const say = text => { $('#backupNote').textContent = text; };
+  $('#backup').onclick = () => {
+    save();
+    const link = document.createElement('a'), day = new Date();
+    link.href = URL.createObjectURL(new Blob([JSON.stringify({ game: 'joinery', version: 1, ...saved }, null, 2)], { type: 'application/json' }));
+    link.download = `joinery-progress-${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    say(`Backup of ${plural(finished(), 'finished level')} sent to your downloads as ${link.download}.`);
+  };
+  $('#restore').onclick = () => $('#backupFile').click();
+  $('#backupFile').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    let data = null;
+    try { data = JSON.parse(await file.text()); } catch { /* not a backup: reported below */ }
+    e.target.value = ''; // so the same file can be chosen again
+    if (data?.game !== 'joinery' || !data.stars || typeof data.stars !== 'object') return say('That file is not a Joinery backup. Nothing was changed.');
+    // Add the backup to what is here: the better score wins and nothing is removed.
+    const isLevel = i => /^\d+$/.test(i) && +i < LEVELS.length, count = n => (Number.isInteger(n) && n > 0 ? n : 0);
+    let levels = 0;
+    for (const [i, s] of Object.entries(data.stars)) if (isLevel(i) && [1, 2, 3].includes(s)) { levels++; saved.stars[i] = Math.max(s, saved.stars[i] || 0); }
+    for (const [i, d] of Object.entries(data.drafts || {})) if (isLevel(i) && !saved.drafts[i] && d) {
+      saved.drafts[i] = { text: typeof d.text === 'string' ? d.text : '', pieces: Array.isArray(d.pieces) ? d.pieces : [], hints: count(d.hints), misses: count(d.misses) };
+    }
+    if (data.all === true) saved.all = true;
+    if (['drag', 'type'].includes(data.prefer)) saved.prefer = data.prefer;
+    load(isLevel(data.at) ? +data.at + (data.won === true ? 1 : 0) : saved.at);
+    drawMap();
+    say(`Restored ${plural(levels, 'finished level')}. You are on level ${saved.at + 1}.`);
+  };
+
+  $('#openMap').onclick = () => { say(''); drawMap(); $('#map').showModal(); $('.dot.here')?.scrollIntoView({ block: 'center' }); };
   $('#closeMap').onclick = () => $('#map').close();
   $('#unlock').onchange = e => { saved.all = e.target.checked; save(); drawMap(); };
   $('#mapBody').onclick = e => { const d = e.target.closest('.dot'); if (d) { $('#map').close(); load(+d.dataset.level); } };

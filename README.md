@@ -9,7 +9,7 @@ Learn SQL by completing real queries. 100 levels, 20 sample databases (five leve
 
 Play online at https://arunperi-11.github.io/joinery/
 
-Or open `index.html` in a browser. There is nothing to install, and it works offline. Progress is saved in that browser, including half-finished answers.
+Or open `index.html` in a browser. There is nothing to install, and it works offline. Progress is saved in that browser, including half-finished answers. **All levels** has buttons to back it up to a file and restore it.
 
 For a local server instead: `npm start`, then open http://localhost:4173.
 

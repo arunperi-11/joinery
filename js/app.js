@@ -4,9 +4,14 @@
   const KEY = 'joinery-progress-v1';
   const KEYWORDS = /('[^']*')|\b(SELECT|DISTINCT|FROM|WHERE|AND|OR|NOT|IN|LIKE|BETWEEN|IS|NULL|ORDER|GROUP|BY|HAVING|LIMIT|OFFSET|AS|JOIN|LEFT|RIGHT|FULL|CROSS|ON|UNION|ALL|INTERSECT|EXCEPT|CASE|WHEN|THEN|ELSE|END|WITH|RECURSIVE|OVER|PARTITION|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|VIEW|DESC|ASC|EXISTS|INTEGER|TEXT|REAL|PRIMARY|KEY|COUNT|SUM|AVG|MIN|MAX|ROUND)\b/g;
 
-  let saved = { stars: {}, at: 0, all: false };
-  try { saved = { ...saved, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* first visit or storage blocked */ }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* keep playing without saving */ } };
+  // Kept in the browser: stars per level, the current level, and unfinished work (drafts).
+  const stored = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+  let saved = { stars: {}, drafts: {}, at: 0, all: false, ...stored() }, canSave = true;
+  const save = () => {
+    // Another tab may have finished levels since this one opened, so never lose its stars.
+    for (const [i, s] of Object.entries(stored().stars || {})) saved.stars[i] = Math.max(s, saved.stars[i] || 0);
+    try { localStorage.setItem(KEY, JSON.stringify(saved)); canSave = true; } catch { canSave = false; /* keep playing without saving */ }
+  };
 
   let SQL;
   try { SQL = await initSqlJs(); } catch {
@@ -43,8 +48,8 @@
   /* ---------- current level ---------- */
   let L, parsed, tiles, slots, expected, keys, run; // slots[i] = tile index or null
 
-  // Levels 1-19: drag. Levels 20-50: the learner chooses. From 51: type the whole query.
-  const ways = i => (i + 1 < 20 ? ['drag'] : i + 1 <= 50 ? ['drag', 'type'] : ['type']);
+  // Levels 1-50: the learner chooses. From 51: type the whole query.
+  const ways = i => (i + 1 <= 50 ? ['drag', 'type'] : ['type']);
 
   const isOpen = i => saved.all || i === 0 || saved.stars[i - 1] || saved.stars[i];
 
@@ -62,7 +67,14 @@
     expected = Engine.runLevel(SQL, L.world, L, sql);
     const can = ways(saved.at);
     run = { hints: 0, misses: 0, fixed: false, done: false, marks: null, active: null, text: '', mode: can.includes(saved.prefer) ? saved.prefer : can[0] };
+    const draft = saved.drafts[saved.at];
+    if (draft) {
+      const { text, hints, misses } = draft;
+      Object.assign(run, { text, hints, misses });
+      slots = slots.map((_, k) => { const t = tiles.indexOf(draft.pieces[k]); return t < 0 ? null : t; });
+    }
     drawLesson(); drawGame(); drawTop();
+    if (run.hints) typing() ? typedNote() : note(`<p>${rich(L.hint)}</p>`);
     $('#game').scrollTop = 0;
     scrollTo(0, 0);
   }
@@ -133,7 +145,17 @@
   // When writing from scratch, the learner has to be told how the rows are sorted.
   const sorting = () => (typing() && keys.length ? `<p>Sorted by ${keys.map(k => `<code>${esc(k.name)}</code>${k.desc ? ' from high to low' : ''}`).join(', then ')}.</p>` : '');
 
+  // Remember unfinished work, so closing or reloading the page loses nothing.
+  function keep() {
+    const { text, hints, misses } = run, pieces = values();
+    if (!run.done && (text || hints || misses || pieces.some(p => p !== null))) saved.drafts[saved.at] = { text, pieces, hints, misses };
+    else delete saved.drafts[saved.at];
+    saved.won = run.done;
+    save();
+  }
+
   function drawBench() {
+    keep();
     $('#hint').disabled = run.done;
     if (typing()) {
       $('#check').disabled = !run.text.trim() || run.done;
@@ -201,6 +223,10 @@
   function typedHint() {
     if (run.hints >= 3) return writeAnswer();
     run.hints++;
+    typedNote();
+    drawBench();
+  }
+  function typedNote() {
     if (run.hints === 1) note(`<p>${rich(L.hint)}</p>`);
     else if (run.hints === 2) {
       const next = Engine.diagnose(L, run.text).missing[0];
@@ -209,7 +235,6 @@
       note(`<p>Here is the shape of the query. Fill each gap as you type.</p><pre>${parsed.parts.map(p => (p.text !== undefined ? esc(p.text) : `<b>[${p.blank + 1}]</b>`)).join('')}</pre>
         <ul>${parsed.blanks.map((b, i) => `<li><b>[${i + 1}]</b> ${esc(b.role)}</li>`).join('')}</ul>`);
     }
-    drawBench();
   }
   function writeAnswer() {
     run.text = $('#editor').value = Engine.answerSql(L);
@@ -351,6 +376,7 @@
   /* ---------- level map ---------- */
   function drawMap() {
     $('#unlock').checked = saved.all;
+    $('#saving').textContent = canSave ? 'Your progress is saved automatically in this browser on this device.' : 'This browser is blocking storage, so your progress will be lost when you close the page.';
     $('#mapBody').innerHTML = WORLDS.map((w, wi) => `<div><h3>${esc(w.skill)}</h3><p class="muted">${esc(w.name)}</p><div class="dots">${w.levels.map((l, k) => {
       const i = wi * 5 + k, s = saved.stars[i];
       return `<button class="dot ${s ? 'done' : ''} ${i === saved.at ? 'here' : ''}" data-level="${i}" ${isOpen(i) ? '' : 'disabled'} title="${esc(l.title)}" aria-label="Level ${i + 1}, ${esc(l.title)}${s ? `, ${s} stars` : isOpen(i) ? '' : ', locked'}">${i + 1}</button>`;
@@ -361,5 +387,5 @@
   $('#unlock').onchange = e => { saved.all = e.target.checked; save(); drawMap(); };
   $('#mapBody').onclick = e => { const d = e.target.closest('.dot'); if (d) { $('#map').close(); load(+d.dataset.level); } };
 
-  load(saved.at);
+  load(saved.at + (saved.won ? 1 : 0)); // the last level was finished, so carry on with the next
 })();

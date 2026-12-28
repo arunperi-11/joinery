@@ -103,6 +103,7 @@ dialog { border: 0; border-radius: 22px; padding: 0; width: min(1040px, 94vw); m
 dialog::backdrop { background: #1d1240b3; }
 .mapHead { position: sticky; top: 0; z-index: 2; background: #fff; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 18px 24px; border-bottom: 2px solid var(--line); }
 .mapHead h2 { flex: 1; }
+#saving { padding: 14px 24px 0; }
 #mapBody { padding: 20px 24px 28px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 22px 28px; }
 .dots { display: flex; gap: 8px; margin-top: 8px; }
 .dot { width: 46px; height: 46px; border-radius: 12px; border: 2px solid var(--line); background: #fff; font-weight: 800; padding: 0; }
